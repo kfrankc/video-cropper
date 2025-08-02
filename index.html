@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Minimalist Video Player</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.15.0/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>Video Player</h1>
+            <p>Upload an MP4 video to start playing</p>
+        </header>
+        
+        <main>
+            <div class="upload-section">
+                <div class="upload-area" id="uploadArea">
+                    <div class="upload-content">
+                        <svg class="upload-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                            <polyline points="7,10 12,15 17,10"></polyline>
+                            <line x1="12" y1="15" x2="12" y2="3"></line>
+                        </svg>
+                        <p>Click to upload or drag and drop</p>
+                        <p class="file-type">MP4 files only</p>
+                    </div>
+                    <input type="file" id="videoInput" accept="video/mp4" hidden>
+                </div>
+            </div>
+            
+            <div class="video-section" id="videoSection" style="display: none;">
+                <div class="video-container">
+                    <video id="videoPlayer" controls>
+                        Your browser does not support the video tag.
+                    </video>
+                    <canvas id="overlayCanvas" class="overlay-canvas"></canvas>
+                </div>
+                <div class="video-info">
+                    <h3 id="videoName"></h3>
+                    <p id="videoSize"></p>
+                    <div class="tracking-status">
+                        <span id="trackingStatus">Loading YOLO model...</span>
+                        <div id="trackingProgress" class="progress-bar" style="display: none;">
+                            <div id="progressFill" class="progress-fill"></div>
+                        </div>
+                    </div>
+                </div>
+                <button class="upload-new-btn" id="uploadNewBtn">Upload New Video</button>
+            </div>
+        </main>
+    </div>
+    
+    <script src="script.js"></script>
+</body>
+</html> 
