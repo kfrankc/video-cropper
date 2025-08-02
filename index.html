@@ -7,6 +7,8 @@
     <link rel="stylesheet" href="styles.css">
     <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.15.0/dist/tf.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/ffmpeg.wasm@0.12.7/dist/ffmpeg.min.js"></script>
 </head>
 <body>
     <div class="container">
@@ -48,7 +50,23 @@
                         </div>
                     </div>
                 </div>
-                <button class="upload-new-btn" id="uploadNewBtn">Upload New Video</button>
+                <div class="action-buttons">
+                    <button class="crop-btn" id="cropBtn" disabled>Crop to 9:16</button>
+                    <button class="upload-new-btn" id="uploadNewBtn">Upload New Video</button>
+                </div>
+                
+                <div class="cropped-video-section" id="croppedVideoSection" style="display: none;">
+                    <h3>Cropped Video (9:16)</h3>
+                    <div class="cropped-video-container">
+                        <video id="croppedVideoPlayer" controls>
+                            Your browser does not support the video tag.
+                        </video>
+                    </div>
+                    <div class="cropped-video-info">
+                        <p id="croppedVideoName"></p>
+                        <p id="croppedVideoSize"></p>
+                    </div>
+                </div>
             </div>
         </main>
     </div>

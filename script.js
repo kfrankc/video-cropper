@@ -6,10 +6,15 @@ document.addEventListener('DOMContentLoaded', function() {
     const videoName = document.getElementById('videoName');
     const videoSize = document.getElementById('videoSize');
     const uploadNewBtn = document.getElementById('uploadNewBtn');
+    const cropBtn = document.getElementById('cropBtn');
     const overlayCanvas = document.getElementById('overlayCanvas');
     const trackingStatus = document.getElementById('trackingStatus');
     const trackingProgress = document.getElementById('trackingProgress');
     const progressFill = document.getElementById('progressFill');
+    const croppedVideoSection = document.getElementById('croppedVideoSection');
+    const croppedVideoPlayer = document.getElementById('croppedVideoPlayer');
+    const croppedVideoName = document.getElementById('croppedVideoName');
+    const croppedVideoSize = document.getElementById('croppedVideoSize');
 
     // People tracking variables
     let isTracking = false;
@@ -17,6 +22,9 @@ document.addEventListener('DOMContentLoaded', function() {
     let model = null;
     let trackedPeople = new Map(); // Track people across frames
     let nextPersonId = 1;
+    let originalVideoFile = null;
+    let isCropping = false;
+    let allFrameData = []; // Store all frame data for processing
 
     // Click to upload
     uploadArea.addEventListener('click', () => {
@@ -50,6 +58,13 @@ document.addEventListener('DOMContentLoaded', function() {
     // Upload new video button
     uploadNewBtn.addEventListener('click', () => {
         resetToUploadState();
+    });
+
+    // Crop button
+    cropBtn.addEventListener('click', () => {
+        if (!isCropping && trackedPeople.size > 0) {
+            cropVideoToPerson();
+        }
     });
 
     // Initialize YOLO model (COCO-SSD)
@@ -88,6 +103,9 @@ document.addEventListener('DOMContentLoaded', function() {
             return;
         }
 
+        // Store original file
+        originalVideoFile = file;
+
         // Create object URL for the video
         const videoURL = URL.createObjectURL(file);
         
@@ -101,6 +119,9 @@ document.addEventListener('DOMContentLoaded', function() {
         // Show video section and hide upload section
         document.querySelector('.upload-section').style.display = 'none';
         videoSection.style.display = 'block';
+        
+        // Hide cropped video section
+        croppedVideoSection.style.display = 'none';
         
         // Load and play video
         videoPlayer.load();
@@ -123,6 +144,7 @@ document.addEventListener('DOMContentLoaded', function() {
         isTracking = false;
         trackedPeople.clear();
         nextPersonId = 1;
+        allFrameData = [];
         
         // Stop any existing animation
         if (animationId) {
@@ -156,6 +178,9 @@ document.addEventListener('DOMContentLoaded', function() {
         isTracking = true;
         trackingStatus.textContent = 'Tracking people in real-time...';
         
+        // Enable crop button when tracking starts
+        cropBtn.disabled = false;
+        
         // Start the tracking loop
         trackFrame();
     }
@@ -182,6 +207,14 @@ document.addEventListener('DOMContentLoaded', function() {
             
             // Draw current video frame to canvas
             ctx.drawImage(videoPlayer, 0, 0, canvas.width, canvas.height);
+            
+            // Store frame data for later processing
+            const frameData = {
+                canvas: canvas,
+                timestamp: videoPlayer.currentTime,
+                imageData: ctx.getImageData(0, 0, canvas.width, canvas.height)
+            };
+            allFrameData.push(frameData);
             
             // Detect people in the frame using YOLO
             detectPeople(canvas);
@@ -318,6 +351,182 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
 
+    async function cropVideoToPerson() {
+        if (trackedPeople.size === 0) {
+            alert('No people detected in the video. Please play the video to start tracking.');
+            return;
+        }
+
+        isCropping = true;
+        cropBtn.disabled = true;
+        cropBtn.textContent = 'Cropping...';
+        trackingStatus.textContent = 'Processing video crop...';
+
+        try {
+            // Get the first tracked person
+            const personId = Array.from(trackedPeople.keys())[0];
+            
+            // Create cropped video using a different approach
+            const croppedVideoBlob = await createCroppedVideoMP4(personId);
+            
+            // Display the cropped video
+            displayCroppedVideo(croppedVideoBlob);
+            
+            trackingStatus.textContent = 'Video cropped successfully!';
+            
+        } catch (error) {
+            console.error('Error cropping video:', error);
+            trackingStatus.textContent = 'Error cropping video. Please try again.';
+            alert('Error cropping video. Please try again.');
+        } finally {
+            isCropping = false;
+            cropBtn.disabled = false;
+            cropBtn.textContent = 'Crop to 9:16';
+        }
+    }
+
+    async function createCroppedVideoMP4(personId) {
+        return new Promise((resolve, reject) => {
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+            
+            // Set canvas size - keep original height, crop width to 9:16 aspect ratio
+            const originalWidth = videoPlayer.videoWidth;
+            const originalHeight = videoPlayer.videoHeight;
+            
+            // Calculate target width for 9:16 aspect ratio while keeping original height
+            const targetHeight = originalHeight;
+            const targetWidth = Math.round((targetHeight * 9) / 16);
+            
+            canvas.width = targetWidth;
+            canvas.height = targetHeight;
+            
+            // Create a MediaRecorder with MP4-compatible settings
+            const stream = canvas.captureStream(30); // 30 FPS
+            
+            // Try different MIME types for better compatibility
+            let mimeType = 'video/webm;codecs=vp9';
+            if (!MediaRecorder.isTypeSupported(mimeType)) {
+                mimeType = 'video/webm;codecs=vp8';
+            }
+            if (!MediaRecorder.isTypeSupported(mimeType)) {
+                mimeType = 'video/webm';
+            }
+            
+            const mediaRecorder = new MediaRecorder(stream, { mimeType });
+            
+            const chunks = [];
+            mediaRecorder.ondataavailable = (e) => {
+                if (e.data.size > 0) {
+                    chunks.push(e.data);
+                }
+            };
+            
+            mediaRecorder.onstop = () => {
+                const blob = new Blob(chunks, { type: mimeType });
+                resolve(blob);
+            };
+            
+            mediaRecorder.onerror = (event) => {
+                console.error('MediaRecorder error:', event);
+                reject(new Error('Failed to create video'));
+            };
+            
+            mediaRecorder.start();
+            
+            // Process all stored frames
+            let frameIndex = 0;
+            const frameInterval = 1000 / 30; // 30 FPS
+            
+            function processFrame() {
+                if (frameIndex >= allFrameData.length) {
+                    mediaRecorder.stop();
+                    return;
+                }
+                
+                const frameData = allFrameData[frameIndex];
+                const person = trackedPeople.get(personId);
+                
+                if (person && frameData) {
+                    // Create a temporary canvas to get the original frame
+                    const tempCanvas = document.createElement('canvas');
+                    const tempCtx = tempCanvas.getContext('2d');
+                    tempCanvas.width = frameData.imageData.width;
+                    tempCanvas.height = frameData.imageData.height;
+                    tempCtx.putImageData(frameData.imageData, 0, 0);
+                    
+                    // Get person position from tracking data
+                    const [x, y, width, height] = person.bbox;
+                    const centerX = x + width / 2;
+                    const centerY = y + height / 2;
+                    
+                    // Calculate crop area - center horizontally on person, keep full height
+                    const cropWidth = targetWidth;
+                    const cropHeight = originalHeight;
+                    
+                    // Calculate horizontal crop position to center on person
+                    let cropX = centerX - (cropWidth / 2);
+                    
+                    // Ensure crop area stays within original video bounds
+                    if (cropX < 0) {
+                        cropX = 0;
+                    } else if (cropX + cropWidth > originalWidth) {
+                        cropX = originalWidth - cropWidth;
+                    }
+                    
+                    const cropY = 0; // Start from top, keep full height
+                    
+                    // Draw cropped frame
+                    ctx.clearRect(0, 0, targetWidth, targetHeight);
+                    ctx.drawImage(
+                        tempCanvas,
+                        cropX, cropY, cropWidth, cropHeight,
+                        0, 0, targetWidth, targetHeight
+                    );
+                }
+                
+                frameIndex++;
+                setTimeout(processFrame, frameInterval);
+            }
+            
+            processFrame();
+        });
+    }
+
+    function displayCroppedVideo(videoBlob) {
+        // Create object URL for the cropped video
+        const videoURL = URL.createObjectURL(videoBlob);
+        croppedVideoPlayer.src = videoURL;
+        
+        // Update cropped video info
+        croppedVideoName.textContent = `Cropped_${originalVideoFile.name}`;
+        croppedVideoSize.textContent = formatFileSize(videoBlob.size);
+        
+        // Show cropped video section
+        croppedVideoSection.style.display = 'block';
+        
+        // Load the cropped video
+        croppedVideoPlayer.load();
+        
+        // Add success message
+        const successMessage = document.createElement('p');
+        successMessage.textContent = 'Video cropped successfully! The cropped video is ready for playback.';
+        successMessage.style.color = '#28a745';
+        successMessage.style.fontWeight = '500';
+        successMessage.style.marginTop = '10px';
+        
+        // Clear any existing success messages
+        const existingMessages = document.querySelectorAll('.cropped-video-info p:last-child');
+        existingMessages.forEach(msg => {
+            if (msg.style.color === 'rgb(40, 167, 69)') {
+                msg.remove();
+            }
+        });
+        
+        const croppedVideoInfo = document.querySelector('.cropped-video-info');
+        croppedVideoInfo.appendChild(successMessage);
+    }
+
     function handleSeek() {
         // Clear bounding boxes when seeking
         const ctx = overlayCanvas.getContext('2d');
@@ -326,6 +535,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // Reset tracked people when seeking
         trackedPeople.clear();
         nextPersonId = 1;
+        allFrameData = [];
         
         // Restart tracking if video is playing
         if (!videoPlayer.paused && isTracking) {
@@ -348,6 +558,13 @@ document.addEventListener('DOMContentLoaded', function() {
         // Reset file input
         videoInput.value = '';
         
+        // Reset crop button
+        cropBtn.disabled = true;
+        cropBtn.textContent = 'Crop to 9:16';
+        
+        // Hide cropped video section
+        croppedVideoSection.style.display = 'none';
+        
         // Show upload section and hide video section
         document.querySelector('.upload-section').style.display = 'block';
         videoSection.style.display = 'none';
@@ -357,6 +574,11 @@ document.addEventListener('DOMContentLoaded', function() {
         videoSize.textContent = '';
         trackingStatus.textContent = 'Loading YOLO model...';
         trackingProgress.style.display = 'none';
+        
+        // Reset variables
+        originalVideoFile = null;
+        isCropping = false;
+        allFrameData = [];
     }
 
     function formatFileSize(bytes) {
