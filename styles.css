@@ -293,6 +293,83 @@ header p {
     transform: translateY(0);
 }
 
+.crop-loading-section {
+    margin: 30px 0;
+    padding: 30px;
+    background: #f8f9fa;
+    border-radius: 15px;
+    border: 2px solid #e9ecef;
+    text-align: center;
+}
+
+.crop-loading-content {
+    max-width: 500px;
+    margin: 0 auto;
+}
+
+.loading-spinner {
+    width: 50px;
+    height: 50px;
+    border: 4px solid #e9ecef;
+    border-top: 4px solid #007bff;
+    border-radius: 50%;
+    animation: spin 1s linear infinite;
+    margin: 0 auto 20px;
+}
+
+@keyframes spin {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+}
+
+.crop-loading-content h3 {
+    color: #2d3748;
+    margin-bottom: 10px;
+    font-size: 1.3rem;
+}
+
+.crop-loading-content p {
+    color: #718096;
+    margin-bottom: 20px;
+    font-size: 1rem;
+}
+
+.crop-progress-container {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+    margin-bottom: 15px;
+}
+
+.crop-progress-bar {
+    flex: 1;
+    height: 8px;
+    background-color: #e9ecef;
+    border-radius: 4px;
+    overflow: hidden;
+}
+
+.crop-progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #007bff 0%, #0056b3 100%);
+    width: 0%;
+    transition: width 0.3s ease;
+    border-radius: 4px;
+}
+
+#cropProgressText {
+    font-weight: 600;
+    color: #2d3748;
+    min-width: 40px;
+    text-align: right;
+}
+
+#cropTimeEstimate {
+    color: #6c757d;
+    font-size: 0.9rem;
+    margin-top: 10px;
+}
+
 /* Responsive design */
 @media (max-width: 768px) {
     .container {

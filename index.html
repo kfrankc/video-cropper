@@ -55,6 +55,21 @@
                     <button class="upload-new-btn" id="uploadNewBtn">Upload New Video</button>
                 </div>
                 
+                <div class="crop-loading-section" id="cropLoadingSection" style="display: none;">
+                    <div class="crop-loading-content">
+                        <div class="loading-spinner"></div>
+                        <h3 id="cropLoadingTitle">Processing Video Crop...</h3>
+                        <p id="cropLoadingStatus">Initializing crop process...</p>
+                        <div class="crop-progress-container">
+                            <div class="crop-progress-bar">
+                                <div id="cropProgressFill" class="crop-progress-fill"></div>
+                            </div>
+                            <span id="cropProgressText">0%</span>
+                        </div>
+                        <p id="cropTimeEstimate">Estimated time: Calculating...</p>
+                    </div>
+                </div>
+                
                 <div class="cropped-video-section" id="croppedVideoSection" style="display: none;">
                     <h3>Cropped Video (9:16)</h3>
                     <div class="cropped-video-container">

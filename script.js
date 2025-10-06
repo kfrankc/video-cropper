@@ -15,6 +15,12 @@ document.addEventListener('DOMContentLoaded', function() {
     const croppedVideoPlayer = document.getElementById('croppedVideoPlayer');
     const croppedVideoName = document.getElementById('croppedVideoName');
     const croppedVideoSize = document.getElementById('croppedVideoSize');
+    const cropLoadingSection = document.getElementById('cropLoadingSection');
+    const cropLoadingTitle = document.getElementById('cropLoadingTitle');
+    const cropLoadingStatus = document.getElementById('cropLoadingStatus');
+    const cropProgressFill = document.getElementById('cropProgressFill');
+    const cropProgressText = document.getElementById('cropProgressText');
+    const cropTimeEstimate = document.getElementById('cropTimeEstimate');
 
     // People tracking variables
     let isTracking = false;
@@ -360,14 +366,49 @@ document.addEventListener('DOMContentLoaded', function() {
         isCropping = true;
         cropBtn.disabled = true;
         cropBtn.textContent = 'Cropping...';
-        trackingStatus.textContent = 'Processing video crop...';
+        
+        // Show loading indicator
+        cropLoadingSection.style.display = 'block';
+        croppedVideoSection.style.display = 'none';
+        
+        // Initialize progress tracking
+        const startTime = Date.now();
+        const videoDuration = videoPlayer.duration;
+        const totalFrames = Math.ceil(videoDuration * 30); // 30 FPS
+        
+        // Update loading status
+        cropLoadingTitle.textContent = 'Processing Video Crop...';
+        cropLoadingStatus.textContent = `Processing ${totalFrames} frames (${videoDuration.toFixed(1)}s video)...`;
+        cropProgressFill.style.width = '0%';
+        cropProgressText.textContent = '0%';
+        cropTimeEstimate.textContent = 'Estimated time: Calculating...';
 
         try {
             // Get the first tracked person
             const personId = Array.from(trackedPeople.keys())[0];
             
             // Create cropped video using a different approach
-            const croppedVideoBlob = await createCroppedVideoMP4(personId);
+            const croppedVideoBlob = await createCroppedVideoMP4(personId, (progress) => {
+                // Update progress
+                const processedFrames = Math.floor(progress * totalFrames);
+                const percentage = Math.round(progress * 100);
+                cropProgressFill.style.width = percentage + '%';
+                cropProgressText.textContent = percentage + '%';
+                
+                // Calculate time estimate
+                const elapsedTime = Date.now() - startTime;
+                if (progress > 0) {
+                    const estimatedTotalTime = elapsedTime / progress;
+                    const remainingTime = estimatedTotalTime - elapsedTime;
+                    const remainingSeconds = Math.round(remainingTime / 1000);
+                    cropTimeEstimate.textContent = `Estimated time remaining: ${remainingSeconds}s`;
+                }
+                
+                cropLoadingStatus.textContent = `Processing frame ${processedFrames} of ${totalFrames}...`;
+            });
+            
+            // Hide loading indicator
+            cropLoadingSection.style.display = 'none';
             
             // Display the cropped video
             displayCroppedVideo(croppedVideoBlob);
@@ -378,6 +419,9 @@ document.addEventListener('DOMContentLoaded', function() {
             console.error('Error cropping video:', error);
             trackingStatus.textContent = 'Error cropping video. Please try again.';
             alert('Error cropping video. Please try again.');
+            
+            // Hide loading indicator on error
+            cropLoadingSection.style.display = 'none';
         } finally {
             isCropping = false;
             cropBtn.disabled = false;
@@ -385,7 +429,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
-    async function createCroppedVideoMP4(personId) {
+    async function createCroppedVideoMP4(personId, onProgress) {
         return new Promise((resolve, reject) => {
             const canvas = document.createElement('canvas');
             const ctx = canvas.getContext('2d');
@@ -434,59 +478,143 @@ document.addEventListener('DOMContentLoaded', function() {
             
             mediaRecorder.start();
             
-            // Process all stored frames
-            let frameIndex = 0;
+            // Process the entire video from start to finish
+            const video = videoPlayer;
+            const duration = video.duration;
             const frameInterval = 1000 / 30; // 30 FPS
+            const totalFrames = Math.ceil(duration * 30); // 30 FPS
+            let currentFrame = 0;
+            let currentTime = 0;
+            
+            // Smooth panning variables
+            let currentCropX = originalWidth / 2 - targetWidth / 2; // Start at center
+            let targetCropX = currentCropX;
+            let smoothFactor = 0.15; // Controls smoothness (0.1 = very smooth, 0.3 = less smooth)
+            let maxPanSpeed = 50; // Maximum pixels per frame for panning
             
             function processFrame() {
-                if (frameIndex >= allFrameData.length) {
+                if (currentTime >= duration) {
                     mediaRecorder.stop();
                     return;
                 }
                 
-                const frameData = allFrameData[frameIndex];
-                const person = trackedPeople.get(personId);
+                // Seek to the current time
+                video.currentTime = currentTime;
                 
-                if (person && frameData) {
-                    // Create a temporary canvas to get the original frame
-                    const tempCanvas = document.createElement('canvas');
-                    const tempCtx = tempCanvas.getContext('2d');
-                    tempCanvas.width = frameData.imageData.width;
-                    tempCanvas.height = frameData.imageData.height;
-                    tempCtx.putImageData(frameData.imageData, 0, 0);
+                video.onseeked = () => {
+                    // Create a canvas to capture the current frame
+                    const frameCanvas = document.createElement('canvas');
+                    const frameCtx = frameCanvas.getContext('2d');
+                    frameCanvas.width = originalWidth;
+                    frameCanvas.height = originalHeight;
                     
-                    // Get person position from tracking data
-                    const [x, y, width, height] = person.bbox;
-                    const centerX = x + width / 2;
-                    const centerY = y + height / 2;
+                    // Draw the current video frame
+                    frameCtx.drawImage(video, 0, 0, originalWidth, originalHeight);
                     
-                    // Calculate crop area - center horizontally on person, keep full height
-                    const cropWidth = targetWidth;
-                    const cropHeight = originalHeight;
+                    // Get person position for this frame
+                    let person = null;
+                    let centerX = originalWidth / 2; // Default to center if no person detected
+                    let centerY = originalHeight / 2;
                     
-                    // Calculate horizontal crop position to center on person
-                    let cropX = centerX - (cropWidth / 2);
+                    // Find the closest tracked person data for this time
+                    trackedPeople.forEach((trackedPerson, id) => {
+                        if (trackedPerson.firstSeen <= currentTime && trackedPerson.lastSeen >= currentTime) {
+                            person = trackedPerson;
+                        }
+                    });
                     
-                    // Ensure crop area stays within original video bounds
-                    if (cropX < 0) {
-                        cropX = 0;
-                    } else if (cropX + cropWidth > originalWidth) {
-                        cropX = originalWidth - cropWidth;
+                    // If we have person data for this frame, use it
+                    if (person) {
+                        const [x, y, width, height] = person.bbox;
+                        centerX = x + width / 2;
+                        centerY = y + height / 2;
+                    } else {
+                        // If no person detected, try to detect in this frame
+                        detectPersonInFrame(frameCanvas).then(detectedPerson => {
+                            if (detectedPerson) {
+                                const [x, y, width, height] = detectedPerson.bbox;
+                                centerX = x + width / 2;
+                                centerY = y + height / 2;
+                            }
+                            processSmoothCrop(frameCanvas, centerX, centerY);
+                        }).catch(() => {
+                            // If detection fails, use center
+                            processSmoothCrop(frameCanvas, centerX, centerY);
+                        });
+                        return;
                     }
                     
-                    const cropY = 0; // Start from top, keep full height
-                    
-                    // Draw cropped frame
-                    ctx.clearRect(0, 0, targetWidth, targetHeight);
-                    ctx.drawImage(
-                        tempCanvas,
-                        cropX, cropY, cropWidth, cropHeight,
-                        0, 0, targetWidth, targetHeight
-                    );
+                    processSmoothCrop(frameCanvas, centerX, centerY);
+                };
+            }
+            
+            function processSmoothCrop(frameCanvas, centerX, centerY) {
+                // Calculate ideal crop position (center on person)
+                const idealCropX = centerX - (targetWidth / 2);
+                
+                // Constrain ideal position within video bounds
+                const constrainedIdealX = Math.max(0, Math.min(idealCropX, originalWidth - targetWidth));
+                
+                // Smooth interpolation between current and target position
+                const distance = constrainedIdealX - currentCropX;
+                const maxDistance = maxPanSpeed; // Limit maximum movement per frame
+                
+                if (Math.abs(distance) > maxDistance) {
+                    // If distance is too large, move at maximum speed
+                    const direction = distance > 0 ? 1 : -1;
+                    targetCropX = currentCropX + (direction * maxDistance);
+                } else {
+                    // Smooth interpolation
+                    targetCropX = currentCropX + (distance * smoothFactor);
                 }
                 
-                frameIndex++;
+                // Apply final constraints
+                targetCropX = Math.max(0, Math.min(targetCropX, originalWidth - targetWidth));
+                
+                // Update current position for next frame
+                currentCropX = targetCropX;
+                
+                // Draw the cropped frame
+                drawCroppedFrame(frameCanvas, targetCropX);
+            }
+            
+            function drawCroppedFrame(frameCanvas, cropX) {
+                // Calculate crop area - use smooth crop position, keep full height
+                const cropWidth = targetWidth;
+                const cropHeight = originalHeight;
+                const cropY = 0; // Start from top, keep full height
+                
+                // Draw cropped frame
+                ctx.clearRect(0, 0, targetWidth, targetHeight);
+                ctx.drawImage(
+                    frameCanvas,
+                    cropX, cropY, cropWidth, cropHeight,
+                    0, 0, targetWidth, targetHeight
+                );
+                
+                // Update progress
+                currentFrame++;
+                const progress = currentFrame / totalFrames;
+                if (onProgress) {
+                    onProgress(progress);
+                }
+                
+                // Move to next frame
+                currentTime += frameInterval / 1000;
                 setTimeout(processFrame, frameInterval);
+            }
+            
+            async function detectPersonInFrame(frameCanvas) {
+                try {
+                    const predictions = await model.detect(frameCanvas, 10, 0.5);
+                    const peopleDetections = predictions.filter(prediction => 
+                        prediction.class === 'person'
+                    );
+                    return peopleDetections.length > 0 ? peopleDetections[0] : null;
+                } catch (error) {
+                    console.error('Error detecting person in frame:', error);
+                    return null;
+                }
             }
             
             processFrame();
